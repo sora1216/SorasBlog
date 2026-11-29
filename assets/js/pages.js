@@ -248,24 +248,14 @@
 
   function byNewest(a, b) { return b.sortAt - a.sortAt; }
 
-  /* 先保证三个页面各占一席（各取最新），不够三张时再用其余内容按时间补满 */
+  /* 三个页面的内容混在一起，纯按时间倒序取最近 3 条 */
   function recentItems() {
-    var pools = {
-      gallery: (recentPhotos || []).map(photoItem).sort(byNewest),
-      logs: (recentLogs || []).map(logItem).sort(byNewest),
-      reviews: (reviews || []).map(reviewItem).sort(byNewest),
-    };
-    var picked = ['gallery', 'logs', 'reviews']
-      .map(function (page) { return pools[page][0]; })
-      .filter(Boolean);
-    var rest = [];
-    ['gallery', 'logs', 'reviews'].forEach(function (page) {
-      rest = rest.concat(pools[page].slice(1));
-    });
-    rest.sort(byNewest);
-    while (picked.length < 3 && rest.length) picked.push(rest.shift());
-    picked.sort(byNewest);
-    return picked.slice(0, 3);
+    var items = []
+      .concat((recentPhotos || []).map(photoItem))
+      .concat((recentLogs || []).map(logItem))
+      .concat((reviews || []).map(reviewItem));
+    items.sort(byNewest);
+    return items.slice(0, 3);
   }
 
   async function loadRecentLogs() {
