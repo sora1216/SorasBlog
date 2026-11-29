@@ -1289,6 +1289,7 @@
       state.logs = normalizeLogs(manifest.logs);
       renderLogs();
       renderCounts();
+      document.dispatchEvent(new CustomEvent('atlas:data'));
       state.logPhotos.forEach(function (photo) {
         if (photo.blob && photo.url) URL.revokeObjectURL(photo.url);
       });

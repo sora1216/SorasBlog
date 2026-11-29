@@ -174,16 +174,28 @@
       var removed = await window.GitHubStore.removeReview(config, review);
       reviews = reviews.filter(function (item) { return item.id !== review.id; });
       renderReviews(currentFilter);
+      document.dispatchEvent(new CustomEvent('atlas:data'));
       toast(removed && removed.length ? '测评和封面已从仓库删除，约 1 分钟后同步' : '已删除，大约 1 分钟后 GitHub Pages 同步');
     } catch (error) {
       toast(error.message || '删除失败', 'error');
     }
   }
 
-  /* ---- 最近动态：用真实数据（说说 + 测评）按时间倒序取 3 条 ---- */
+  /* ---- 最近动态：相册 / 说说 / 测评 三个页面各取最新一条，再按时间倒序 ---- */
   var recentLogs = null;
+  var recentPhotos = null;
 
   function pad2num(value) { return String(Number(value) || 0).padStart(2, '0'); }
+
+  /* createdAt 有时是毫秒数、有时是 ISO 字符串，统一成毫秒 */
+  function toMs(value) {
+    if (value == null || value === '') return 0;
+    if (typeof value === 'number') return isFinite(value) ? value : 0;
+    var text = String(value).trim();
+    if (/^\d+$/.test(text)) return Number(text);
+    var parsed = Date.parse(text);
+    return isNaN(parsed) ? 0 : parsed;
+  }
 
   function dayLabel(ms) {
     if (!ms) return '';
@@ -196,34 +208,64 @@
     var date = String(record.date || '');
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
     if (m) return m[2] + ' / ' + m[3];
-    return dayLabel(Date.parse(date));
+    return dayLabel(toMs(date) || toMs(record.createdAt));
   }
 
+  function photoItem(photo) {
+    return {
+      page: 'gallery',
+      tag: '摄影',
+      time: dayLabel(toMs(photo.createdAt)),
+      title: photo.title || photo.caption || photo.name || '新照片',
+      img: photo.url || photo.path || '',
+      sortAt: toMs(photo.createdAt),
+    };
+  }
+
+  function logItem(log) {
+    var photos = Array.isArray(log.photos) ? log.photos : [];
+    return {
+      page: 'logs',
+      tag: log.kind || '说说',
+      time: logTime(log),
+      title: log.title || '无标题',
+      img: photos[0] || '',
+      sortAt: toMs(log.createdAt) || toMs(log.date),
+    };
+  }
+
+  function reviewItem(review) {
+    var at = toMs(review.createdAt) || toMs(review.updatedAt);
+    return {
+      page: 'reviews',
+      tag: '测评',
+      time: dayLabel(at),
+      title: (review.title || '测评') + (review.score ? ' · ' + Number(review.score).toFixed(1) : ''),
+      img: review.cover || '',
+      sortAt: at,
+    };
+  }
+
+  function byNewest(a, b) { return b.sortAt - a.sortAt; }
+
+  /* 先保证三个页面各占一席（各取最新），不够三张时再用其余内容按时间补满 */
   function recentItems() {
-    var items = [];
-    (recentLogs || []).forEach(function (log) {
-      var photos = Array.isArray(log.photos) ? log.photos : [];
-      items.push({
-        page: 'logs',
-        tag: log.kind || '说说',
-        time: logTime(log),
-        title: log.title || '无标题',
-        img: photos[0] || '',
-        sortAt: Date.parse(log.date) || 0,
-      });
+    var pools = {
+      gallery: (recentPhotos || []).map(photoItem).sort(byNewest),
+      logs: (recentLogs || []).map(logItem).sort(byNewest),
+      reviews: (reviews || []).map(reviewItem).sort(byNewest),
+    };
+    var picked = ['gallery', 'logs', 'reviews']
+      .map(function (page) { return pools[page][0]; })
+      .filter(Boolean);
+    var rest = [];
+    ['gallery', 'logs', 'reviews'].forEach(function (page) {
+      rest = rest.concat(pools[page].slice(1));
     });
-    reviews.forEach(function (review) {
-      items.push({
-        page: 'reviews',
-        tag: '测评',
-        time: dayLabel(Date.parse(review.createdAt || review.updatedAt || '')),
-        title: (review.title || '测评') + (review.score ? ' · ' + Number(review.score).toFixed(1) : ''),
-        img: review.cover || '',
-        sortAt: Date.parse(review.createdAt || review.updatedAt || '') || 0,
-      });
-    });
-    items.sort(function (a, b) { return b.sortAt - a.sortAt; });
-    return items.slice(0, 3);
+    rest.sort(byNewest);
+    while (picked.length < 3 && rest.length) picked.push(rest.shift());
+    picked.sort(byNewest);
+    return picked.slice(0, 3);
   }
 
   async function loadRecentLogs() {
@@ -241,10 +283,34 @@
     return recentLogs;
   }
 
+  async function loadRecentPhotos() {
+    if (recentPhotos) return recentPhotos;
+    try {
+      var response = await fetch('public/gallery.json?v=' + Date.now(), { cache: 'no-store' });
+      if (response.ok) {
+        var data = await response.json();
+        recentPhotos = Array.isArray(data.photos) ? data.photos : [];
+      }
+    } catch (error) {
+      console.warn('public/gallery.json 读取失败', error);
+    }
+    recentPhotos = recentPhotos || [];
+    return recentPhotos;
+  }
+
+  /* 站内刚上传照片/说说/测评后，丢掉缓存重新拉一遍 */
+  function refreshRecent() {
+    recentLogs = null;
+    recentPhotos = null;
+    return Promise.all([loadRecentLogs(), loadRecentPhotos()]).then(renderRecent);
+  }
+
   function renderRecent() {
     var wrap = document.getElementById('recentList');
     if (!wrap) return;
     var items = recentItems();
+    var count = document.getElementById('recentCount');
+    if (count) count.textContent = pad2num(items.length);
     wrap.innerHTML = '';
     if (!items.length) {
       var blank = document.createElement('div');
@@ -455,6 +521,7 @@
         closeModal('reviewModal');
         reviewForm.reset();
         renderReviewCoverPreview();
+        document.dispatchEvent(new CustomEvent('atlas:data'));
         toast('测评已写入 public/reviews.json，约 1 分钟后访客可见');
       } catch (error) {
         toast(error.message || '保存失败', 'error');
@@ -465,9 +532,8 @@
 
   }
 
-  document.addEventListener('atlas:images', function () {
-    renderAbout();
-  });
+  document.addEventListener('atlas:images', function () { renderAbout(); refreshRecent(); });
+  document.addEventListener('atlas:data', function () { refreshRecent(); });
 
   document.addEventListener('DOMContentLoaded', async function () {
     renderAbout();
@@ -479,7 +545,7 @@
     reviewSource = loaded.source;
     renderReviews(currentFilter);
 
-    await loadRecentLogs();
+    await Promise.all([loadRecentLogs(), loadRecentPhotos()]);
     renderRecent();
   });
 })();
