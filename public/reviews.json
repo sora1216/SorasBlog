@@ -1,6 +1,19 @@
 {
-  "updatedAt": "2026-11-30T06:41:01.706Z",
+  "updatedAt": "2026-11-30T06:42:34.782Z",
   "reviews": [
+    {
+      "id": "rv_1796020954782",
+      "title": "极速车王",
+      "category": "film",
+      "categoryLabel": "影视",
+      "sub": "Ford v Ferrari",
+      "score": 8.3,
+      "cover": "public/reviews/cover-1796020934682.jpg",
+      "text": "与其叫Ford v Ferrari不如叫Shelby v Beebe\n典型的脸谱化人物塑造，总体叙事节奏把控得不错，但总觉得还缺了一点点爆发。虽然是史实改编，但是改编幅度不小，福特确实该黑但Beebe或许没那么坏。\n另外车辆音效做得非常棒，怠速声浪听爽了。",
+      "images": 0,
+      "createdAt": 1796020954771,
+      "updatedAt": 1796020954782
+    },
     {
       "id": "rv_1795401222380",
       "title": "跑车浪漫旅7",
